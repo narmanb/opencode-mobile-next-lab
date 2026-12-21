@@ -1,0 +1,41 @@
+name: OpenCode Lab ARM64
+on:
+  workflow_dispatch:
+  push:
+    branches: [feature/opencode-lab]
+permissions:
+  contents: read
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/native-setup
+      - name: Check the phone helper
+        run: python3 native/tool/lab/test_guard.py
+      - name: Build test APKs using a fresh runner key
+        working-directory: native
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;37.0.0" "build-tools;36.0.0"
+          ./gradlew :androidApp:assemblePreviewDebug -PocAbiSplits=true
+      - name: Check identity, ABI and signing
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/37.0.0:$PATH"
+          bash native/tool/lab/verify.sh native/androidApp/build/outputs/apk/preview/debug/*-arm64-v8a-*.apk
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: OpenCode-Lab-arm64-${{ github.sha }}
+          path: |
+            OpenCode-Lab-arm64.apk
+            OpenCode-Lab-arm64.apk.sha256
+          if-no-files-found: error
+          compression-level: 0
+      - name: Test and lint
+        working-directory: native
+        run: ./gradlew --continue :quality:test :androidApp:lintPreviewDebug :engine:agents:desktopTest --tests '*PhoneCodex*' :android:linux:testDebugUnitTest --tests '*LabClaudeTest' :androidApp:testPreviewDebugUnitTest --tests '*Lab*Test'
