@@ -1,5 +1,7 @@
 package io.github.eslamasabry.opencode_mobile.lab
 
+import io.github.eslamasabry.oc.ui.kit.foundation.KitAndroidClipboard
+import io.github.eslamasabry.oc.ui.kit.foundation.KitClipboardMode
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
@@ -339,13 +341,7 @@ class LabActivity : Activity() {
                     val n = limit.text.toString().toIntOrNull()
                     if (n == null || n !in 4096..1000000) notice("Enter a valid threshold.")
                     else {
-                        getSystemService(android.content.ClipboardManager::class.java)
-                            ?.setPrimaryClip(
-                                android.content.ClipData.newPlainText(
-                                    "Lab profile",
-                                    "Custom $n ${effort.selectedItem}",
-                                )
-                            )
+                        KitAndroidClipboard.write(this, "Custom $n ${effort.selectedItem}", KitClipboardMode.Sensitive, "Lab profile")
                     }
                 }
                 action("Restore defaults and stop tracking") { save(null) }
@@ -750,8 +746,7 @@ class LabActivity : Activity() {
                 .setMessage(guidance)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Copy") { _, _ ->
-                    getSystemService(android.content.ClipboardManager::class.java)
-                        ?.setPrimaryClip(android.content.ClipData.newPlainText("Project guidance", guidance))
+                    KitAndroidClipboard.write(this, guidance, KitClipboardMode.Public, "Project guidance")
                 }
                 .show()
         }

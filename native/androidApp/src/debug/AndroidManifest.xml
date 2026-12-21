@@ -7,7 +7,7 @@
             android:name=".LanguageProofActivity"
             android:exported="true" />
         <!-- Debug-only "send test report" for the crash-reporting proof (preview builds are debug builds). -->
-        <receiver android:name=".TestReportReceiver" android:exported="true">
+        <receiver android:name=".TestReportReceiver" android:exported="true" android:permission="android.permission.DUMP">
             <intent-filter>
                 <action android:name="${applicationId}.TEST_REPORT" />
             </intent-filter>

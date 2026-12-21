@@ -178,3 +178,4 @@ wiped (see Floor); they never come back and do not raise the floor.
 | 10210 | release | 2026-12-09 | native release 3.0.8+10210 (public lineage) |
 | 10211 | build | 2026-12-14 | 3.0.9 isolated upgrade proof |
 | 10212 | build | 2026-12-21 | OpenCode Lab ARM64 preview |
+| 10213 | build | 2026-12-21 | Lab protected clipboard and debug receiver |
