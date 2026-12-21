@@ -1,0 +1,7 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".lab.LabActivity" android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar"
+            android:label="@string/lab_shortcut" />
+    </application>
+</manifest>

@@ -37,6 +37,7 @@ internal data class NativeServerRecipe(
                 "export XDG_STATE_HOME=/root/.oc-opencode2/state\n" +
                 "export XDG_CONFIG_HOME=/root/.oc-opencode2/config\n" +
                 "export OPENCODE_CONFIG_DIR=/root/.oc-opencode2/config/opencode\n" +
+                io.github.eslamasabry.opencode_mobile.LabOpenCode.launch +
                 "export OPENCODE_DB=/root/.oc-opencode2/data/opencode/opencode.db\n" +
                 "export OPENCODE_ENABLE_EXA=true\n"
         val binary = "opencode2"

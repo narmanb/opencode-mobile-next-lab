@@ -47,6 +47,107 @@ lock = threading.Lock()
 read_only = set()
 starts = {}
 APPROVALS = ("item/commandExecution/requestApproval", "item/fileChange/requestApproval", "execCommandApproval", "applyPatchApproval")
+# Lab is opt-in per phone agent home. Observe only new threads started here.
+import hashlib, re, tempfile, time
+lab_home = os.path.expanduser("~")
+lab_pending, lab_rows = {}, {}
+lab_version = None
+def lab_start(message, params):
+    global lab_version
+    if "id" not in message:
+        return
+    fd = os.open(os.path.join(lab_home, ".lab-v1"), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as f:
+        lines = f.read(512).decode("ascii").strip().splitlines()
+    profile = lines[0]
+    for rule in lines[1:]:
+        folder, _, choice = rule.partition(" ")
+        if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]{0,79}", folder) and params.get("cwd") == "/root/projects/" + folder:
+            profile = choice
+    if lab_version is None:
+        version = subprocess.check_output([argv[0], "--version"], stderr=subprocess.DEVNULL, timeout=4).decode().strip()
+        lab_version = version.split()[-1] if re.fullmatch(r"codex-cli [0-9.]+", version) else "unknown"
+    choices = {"Original": (None, None), "Balanced": (128000, "medium"),
+               "Economy": (64000, "low"), "Performance": (None, "high")}
+    custom = re.fullmatch(r"Custom ([0-9]{4,7}) (low|medium|high)", profile)
+    if custom and 4096 <= int(custom[1]) <= 1000000:
+        choices[profile] = (int(custom[1]), custom[2])
+    threshold, effort = choices[profile]
+    config = dict(params.get("config") or {})
+    overridden = False
+    if lab_version != "0.177.4":
+        profile = "Unsupported"
+    elif profile != "Original":
+        overridden = (threshold and config.get("model_auto_compact_token_limit", threshold) != threshold) or config.get("model_reasoning_effort", effort) != effort
+        if threshold:
+            config.setdefault("model_auto_compact_token_limit", threshold)
+        config.setdefault("model_reasoning_effort", effort)
+        params["config"] = config
+    row = dict(profile=profile + (" (override)" if overridden else ""), version=lab_version, started=int(time.time()), turns=0, compactions=0)
+    value = config.get("model_auto_compact_token_limit")
+    if type(value) is int and value > 0:
+        row["threshold"] = value
+    if config.get("model_reasoning_effort") in ("low","medium","high","xhigh","minimal","none"):
+        row["effort"] = config["model_reasoning_effort"]
+    lab_pending[message["id"]] = row
+
+def lab_event(message):
+    result = message.get("result") or {}
+    params = message.get("params") or {}
+    event = message.get("method")
+    if event is None and message.get("id") in lab_pending:
+        row = lab_pending.pop(message["id"])
+        tid = (result.get("thread") or {}).get("id")
+        if not tid:
+            return
+        lab_rows[tid] = row
+        model = result.get("model") or ""
+        if re.fullmatch(r"gpt-[0-9][A-Za-z0-9.-]{0,35}|o[134](-mini)?", model):
+            row["model"] = model
+        if result.get("reasoningEffort") in ("low","medium","high","xhigh","minimal","none"):
+            row["effort"] = result["reasoningEffort"]
+    elif event == "account/rateLimits/updated":
+        limits = params.get("rateLimits") or {}
+        if limits.get("limitId") not in (None, "codex"):
+            return
+        for key in ("primary","secondary"):
+            window = limits.get(key) or {}
+            used, mins, reset = (window.get(k) for k in ("usedPercent","windowDurationMins","resetsAt"))
+            if all(type(n) is int for n in (used, mins, reset)) and 0 <= used <= 100 and mins in (300,10080):
+                lab_write(".lab-window-"+str(mins), dict(remaining=100-used, reset=reset))
+        return
+    else:
+        tid = params.get("threadId")
+        row = lab_rows.get(tid)
+        if row is None:
+            return
+        if event == "thread/tokenUsage/updated":
+            usage = params["tokenUsage"]
+            def count(n):
+                return n if type(n) is int and 0 <= n < 10**15 else None
+            for field in ("inputTokens","outputTokens","cachedInputTokens","reasoningOutputTokens"):
+                row[field] = count(usage["total"].get(field))
+            row["context"] = count(usage["last"].get("totalTokens"))
+            row["maximum"] = count(usage.get("modelContextWindow"))
+            if row.pop("awaitingAfter", False):
+                row["after"] = row["context"]
+        elif event == "turn/started":
+            row["turns"] += 1
+        elif event == "item/completed" and params["item"].get("type") == "contextCompaction":
+            row["compactions"] += 1
+            row.update(before=row.get("context"), after=None, awaitingAfter=True)
+        else:
+            return
+    lab_write(".lab-session-"+hashlib.sha256(tid.encode()).hexdigest()[:16], row)
+
+def lab_write(name, row):
+    if not os.path.isfile(os.path.join(lab_home, ".lab-v1")):
+        return
+    row["observed"] = int(time.time())
+    with tempfile.NamedTemporaryFile(dir=lab_home, delete=False) as f:
+        f.write(json.dumps(row).encode())
+    os.replace(f.name, os.path.join(lab_home, name))
+
 def send(data):
     if isinstance(data, dict):
         data = (json.dumps(data) + "\n").encode()
@@ -72,6 +173,11 @@ def up():
         method = message.get("method") if isinstance(message, dict) else None
         params = message.get("params") if isinstance(message, dict) else None
         if method in ("thread/start", "thread/resume", "thread/fork", "turn/start") and isinstance(params, dict):
+            if method == "thread/start":
+                try:
+                    lab_start(message, params)
+                except Exception:
+                    pass
             ro = read_only_of(params)
             thread = params.get("threadId")
             if thread is not None and ro is not None:
@@ -103,6 +209,10 @@ def down():
         except Exception:
             message = None
         if isinstance(message, dict):
+            try:
+                lab_event(message)
+            except Exception:
+                pass
             if "id" in message and "method" not in message and message["id"] in starts:
                 ro = starts.pop(message["id"])
                 thread = ((message.get("result") or {}).get("thread") or {}).get("id")

@@ -1411,7 +1411,7 @@ class BuiltinLinux(private val context: Context) {
         val workGeneration =
             if (synchronized(recoveryLock) { activityResumed }) workLeases.foregroundGeneration()
             else null
-        prepareAgentProfileHome(profileId)
+        val labHome = prepareAgentProfileHome(profileId)
         shareClaudeSignIn(profileId)
         val guestHome = "/home/oc/.oc-profiles/$profileId"
         // CLAUDE_HOME: Paseo's usage reader looks for Claude's sign-in there
@@ -1426,7 +1426,7 @@ class BuiltinLinux(private val context: Context) {
                 "CODEX_HOME=$guestHome/codex",
                 "DISABLE_AUTOUPDATER=1",
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
-            ) + argv
+            ) + LabClaude.wrap(labHome, argv)
         // The agent helper and the agents are Node.js programs too: on a phone where Node only runs with the proot in
         // compatibility mode (issue #117), they need it as the server does, or the helper "did not start".
         val compat = serverCompat()
